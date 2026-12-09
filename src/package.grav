@@ -2,8 +2,8 @@
 // scout.driver is database (full-text search in the app's database: the
 // CreateScoutIndexTable migration), meilisearch or memory.
 import "std"
-import "apogee-config"
-import "apogee-package"
+import { Config, Env } from "apogee-config"
+import { ApogeePackage, PackageContext } from "apogee-package"
 import "engines.grav"
 import "meilisearch.grav"
 import "scout.grav"

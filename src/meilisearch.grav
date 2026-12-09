@@ -3,7 +3,7 @@
 //
 //   Scout.use(new MeilisearchEngine("http://127.0.0.1:7700", env("MEILI_KEY")))
 import "std"
-import "apogee-http-client"
+import { ClientResponse, Fetch, PendingRequest } from "apogee-http-client"
 import "engines.grav"
 
 namespace apogee {

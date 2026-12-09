@@ -2,7 +2,7 @@
 // the app's own database (SQLite FTS5, PostgreSQL full-text search, MySQL
 // FULLTEXT), or in Meilisearch (meilisearch.grav).
 import "std"
-import "grav-db"
+import { Connection, Pool } from "grav-db"
 import "migration.grav"
 use db.*
 

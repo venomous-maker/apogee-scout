@@ -2,8 +2,8 @@
 // for `migrate`: an FTS5 table on SQLite, a tsvector column with a GIN index on
 // PostgreSQL, a FULLTEXT index on MySQL (so written in each one's SQL).
 import "std"
-import "grav-db"
-import "grav-orbit"
+import { Connection } from "grav-db"
+import { DB, Migration, Schema } from "grav-orbit"
 use db.*
 use orbit.*
 

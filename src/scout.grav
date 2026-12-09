@@ -15,7 +15,7 @@
 //   Scout.importAll::<Post>()                    // index what is already there
 //   let posts = Scout.search::<Post>("grav compiler").where("published", true).take(10).get()
 import "std"
-import "grav-orbit"
+import { Behavior, Model, Observers, Query, TableMap } from "grav-orbit"
 import "engines.grav"
 use orbit.*
 
