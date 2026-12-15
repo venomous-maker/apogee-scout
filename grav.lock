@@ -10,4 +10,4 @@ grav-redis = { source = "github.com/venomous-maker/grav-redis", version = "v0.2.
 apogee-config = { source = "github.com/venomous-maker/apogee-config", version = "v0.2.1", commit = "cec53725ee7352547b354ed5bfd6338faa963899" }
 grav-orbit = { source = "github.com/venomous-maker/grav-orbit", version = "v0.3.2", commit = "fe3108976c034e37524745b2747550a152ffe583" }
 grav-db = { source = "github.com/venomous-maker/grav-db", version = "v0.2.1", commit = "22e0d204526df76e4b6f8c83d35799c975c9ecba" }
-apogee-http-client = { source = "github.com/venomous-maker/apogee-http-client", version = "v0.2.0", commit = "04878a93e32765d35e4192d69a3d5d900ad36139" }
+apogee-http-client = { source = "github.com/venomous-maker/apogee-http-client", version = "v0.3.1", commit = "3baa6005b85ed5b194f82b5c92d516614e06bb04" }
