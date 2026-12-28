@@ -31,9 +31,9 @@ namespace apogee {
         }
         // Waits for an asynchronous task (the response of a write) to finish.
         // (`missingIsFine`: an index that is not there is nothing to undo)
-        private fn settle(res: ClientResponse, missingIsFine: bool = false) {
+        private fn settle(res: ClientResponse, missingIsFine: bool = false, wait: bool = false) {
             res.throwIfFailed();
-            if (!self.wait) { return; }
+            if (!self.wait && !wait) { return; }
             let task = res.jsonAt("taskUid");
             if (task == null) { return; }
             let until = Time.monotonicMs() + 30000;
@@ -91,12 +91,9 @@ namespace apogee {
             for (f in fields) { all.add(f); }
             let arr = Json.array();
             for (f in all.toArray()) { arr.push(f); }
-            let was = self.wait;
-            self.wait = true;                        // (the search right after needs it applied)
-            try {
-                self.settle(self.req().withBody(arr.toJson(), "application/json")
-                                .put(self.host + "/indexes/" + self.uid(index) + "/settings/filterable-attributes"));
-            } finally { self.wait = was; }
+            // (waited for: the search right after needs it applied)
+            self.settle(self.req().withBody(arr.toJson(), "application/json")
+                            .put(self.host + "/indexes/" + self.uid(index) + "/settings/filterable-attributes"), false, true);
             self.lock.lock();
             for (f in fields) { known.add(f); }
             self.lock.unlock();

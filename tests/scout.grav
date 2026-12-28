@@ -115,6 +115,42 @@ test "the database engine (SQLite FTS5)" {
     new File(file).delete()
 }
 
+test "the database engine: pages of equal matches cover them all, once; a total past the last page" {
+    let file = database("pages")
+    let engine = new DatabaseEngine(new Pool(2, fn() -> Connection { return Sqlite.open(file) }))
+    engine.createTables()
+    let docs = new Array<SearchDocument>()
+    for (i in 0..25) { docs.push(new SearchDocument("d${i}", {"title": "same words", "even": i % 2 == 0})) }
+    engine.update("pages", docs)
+    let seen = new HashSet<string>()
+    let q = new SearchQuery("same wor")
+    q.limit = 10
+    for (page in 0..3) {
+        q.offset = page * 10
+        let r = engine.search("pages", q)
+        assertEq("${r.total} ${r.ids.size()}", "25 " + (page < 2 ? "10" : "5"))
+        for (id in r.ids) { seen.add(id) }
+    }
+    assertEq(seen.size(), 25)
+    q.offset = 30
+    assertEq("${engine.search("pages", q).total} ${engine.search("pages", q).ids.size()}", "25 0")
+    // with a filter, the same
+    q.offset = 10
+    q.filters.put("even", ["true"])
+    assertEq("${engine.search("pages", q).total} ${engine.search("pages", q).ids.size()}", "13 3")
+    // a batch replaces what is there, more than one statement's worth of it; the last of a pair counts
+    let many = new Array<SearchDocument>()
+    for (i in 0..1100) { many.push(new SearchDocument("d${i}", {"title": "other words"})) }
+    many.push(new SearchDocument("d3", {"title": "third thing"}))
+    engine.update("pages", many)
+    assertEq("${engine.search("pages", new SearchQuery("same")).total} ${engine.search("pages", new SearchQuery("other")).total} ${engine.search("pages", new SearchQuery("third")).total}", "0 1099 1")
+    let gone = new Array<string>()
+    for (i in 0..1099) { gone.push("d${i}") }
+    engine.delete("pages", gone)
+    assertEq(engine.search("pages", new SearchQuery("")).total, 1 as long)
+    new File(file).delete()
+}
+
 test "index names take the prefix; documents and tokens" {
     Scout.prefix = "test_"
     assertEq(Scout.indexOf::<Article>(), "test_" + TableMap.of(reflect(Article)).table)
