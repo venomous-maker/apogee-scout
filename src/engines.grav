@@ -234,10 +234,13 @@ namespace apogee {
         fn createTables() { self.with(fn(c: Connection) { CreateScoutIndexTable.ensure(c, self.table); }); }
         fn update(index: string, docs: Array<SearchDocument>) {
             if (docs.isEmpty()) { return; }
+            // (a document given twice: the last one counts)
+            let latest = new HashMap<string, SearchDocument>();
+            for (doc in docs) { latest.put(doc.id, doc); }
             self.with(fn(c: Connection) {
                 c.transaction(fn() {
-                    for (doc in docs) {
-                        c.execute("DELETE FROM " + self.table + " WHERE index_name = ? AND doc_id = ?", [index, doc.id]);
+                    self.remove(c, index, latest.keys());
+                    for ((_, doc) in latest) {
                         c.execute("INSERT INTO " + self.table + " (index_name, doc_id, content, fields) VALUES (?, ?, ?, ?)",
                                   [index, doc.id, doc.text(), doc.fieldsJson()]);
                     }
@@ -246,8 +249,21 @@ namespace apogee {
         }
         fn delete(index: string, ids: Array<string>) {
             self.with(fn(c: Connection) {
-                c.transaction(fn() { for (id in ids) { c.execute("DELETE FROM " + self.table + " WHERE index_name = ? AND doc_id = ?", [index, id]); } });
+                c.transaction(fn() { self.remove(c, index, ids); });
             });
+        }
+        // Many in one statement: on SQLite each one reads the whole index (FTS5 has no
+        // index on the ids).
+        private fn remove(c: Connection, index: string, ids: Array<string>) {
+            let at = 0;
+            while (at < ids.size()) {
+                let end = Math.min(at + 500, ids.size());
+                let args = new Array<any>();
+                args.push(index);
+                for (i in at..end) { args.push(ids[i]); }
+                c.execute("DELETE FROM " + self.table + " WHERE index_name = ? AND doc_id IN (?" + Str.repeat(", ?", end - at - 1) + ")", args);
+                at = end;
+            }
         }
         fn flush(index: string) {
             self.with(fn(c: Connection) { c.execute("DELETE FROM " + self.table + " WHERE index_name = ?", [index]); });
@@ -257,38 +273,54 @@ namespace apogee {
             let res = new SearchResult();
             let terms = Tokens.of(q.text);
             self.with(fn(c: Connection) {
-                let sql = "";
+                let from = " FROM " + self.table + " WHERE ";
+                let order = "doc_id";
                 let args = new Array<any>();
+                let ranks = new Array<any>();                    // (the order's own parameters)
                 if (terms.isEmpty()) {
-                    sql = "SELECT doc_id, fields FROM " + self.table + " WHERE index_name = ? ORDER BY doc_id";
+                    from += "index_name = ?";
                     args.push(index);
                 } else if (c.driver() == "sqlite") {
                     let parts = new Array<string>();
                     for (i, t in terms) { parts.push("\"" + t + "\"" + (i == terms.size() - 1 ? "*" : "")); }
-                    sql = "SELECT doc_id, fields FROM " + self.table + " WHERE " + self.table + " MATCH ? AND index_name = ? ORDER BY bm25(" + self.table + ")";
+                    from += self.table + " MATCH ? AND index_name = ?";
+                    order = "bm25(" + self.table + "), doc_id";
                     args.push("content: " + Str.join(parts, " "));
                     args.push(index);
                 } else if (c.driver() == "postgres") {
                     let parts = new Array<string>();
                     for (i, t in terms) { parts.push(t + (i == terms.size() - 1 ? ":*" : "")); }
-                    sql = "SELECT doc_id, fields FROM " + self.table + " WHERE index_name = ? AND tsv @@ to_tsquery('simple', ?) " +
-                          "ORDER BY ts_rank(tsv, to_tsquery('simple', ?)) DESC";
                     let tq = Str.join(parts, " & ");
-                    args.push(index); args.push(tq); args.push(tq);
+                    from += "index_name = ? AND tsv @@ to_tsquery('simple', ?)";
+                    order = "ts_rank(tsv, to_tsquery('simple', ?)) DESC, doc_id";
+                    args.push(index); args.push(tq); ranks.push(tq);
                 } else {
                     let parts = new Array<string>();
                     for (i, t in terms) { parts.push("+" + t + (i == terms.size() - 1 ? "*" : "")); }
                     let bq = Str.join(parts, " ");
-                    sql = "SELECT doc_id, fields FROM " + self.table + " WHERE index_name = ? AND MATCH(content) AGAINST(? IN BOOLEAN MODE) " +
-                          "ORDER BY MATCH(content) AGAINST(? IN BOOLEAN MODE) DESC";
-                    args.push(index); args.push(bq); args.push(bq);
+                    from += "index_name = ? AND MATCH(content) AGAINST(? IN BOOLEAN MODE)";
+                    order = "MATCH(content) AGAINST(? IN BOOLEAN MODE) DESC, doc_id";
+                    args.push(index); args.push(bq); ranks.push(bq);
                 }
-                let matched = new Array<string>();
-                for (row in c.query(sql, args)) {
-                    if (q.filters.isEmpty() || q.passesJson(Json.tryParse(row.getString("fields")))) { matched.push(row.getString("doc_id")); }
+                if (q.filters.isEmpty()) {
+                    // (the database cuts the page, and counts when the page does not say how many there are)
+                    if (q.limit > 0) {
+                        let all = args.copy();
+                        all.addAll(ranks);
+                        for (row in c.query("SELECT doc_id" + from + " ORDER BY " + order + " LIMIT ${q.limit} OFFSET ${q.offset}", all)) { res.ids.push(row.getString("doc_id")); }
+                        let n = res.ids.size();
+                        if (n < q.limit && (n > 0 || q.offset == 0)) { res.total = (q.offset + n) as long; return; }
+                    }
+                    res.total = Integer.parseOr(str(c.queryOne("SELECT COUNT(*) AS n" + from, args).get("n")), 0);
+                    return;
                 }
-                res.total = matched.size() as long;
-                for (i in q.offset..matched.size()) { if (res.ids.size() < q.limit) { res.ids.push(matched[i]); } }
+                // (filters read the stored fields: every match is looked at)
+                args.addAll(ranks);
+                for (row in c.query("SELECT doc_id, fields" + from + " ORDER BY " + order, args)) {
+                    if (!q.passesJson(Json.tryParse(row.getString("fields")))) { continue; }
+                    if (res.total >= q.offset && res.ids.size() < q.limit) { res.ids.push(row.getString("doc_id")); }
+                    res.total += 1;
+                }
             });
             return res;
         }
