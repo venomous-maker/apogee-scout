@@ -6,6 +6,18 @@ compiler versions it builds with.
 
 ## Unreleased
 
+Needs grav 1.24.0 or later.
+
+- `DatabaseEngine` lets the database count the matches and cut the page when a search has
+  no filters, instead of reading every match: `count()` takes about 60% less time on
+  SQLite, a page about the same. Matches that rank the same come in a steady order (by
+  id), so pages do not repeat or miss any.
+- `DatabaseEngine` updates and deletes a batch with one `DELETE` per 500 documents, not one
+  per document. On SQLite each of them reads the whole index, so importing a table took
+  time in line with the square of its size.
+- `MeilisearchEngine` no longer changes `wait` for every thread while it marks a field
+  filterable.
+
 ## 0.2.5 (2026-12-15)
 
 - Dependencies moved to their new releases: apogee-http-client 0.3.1. A POST that timed out over a reused
